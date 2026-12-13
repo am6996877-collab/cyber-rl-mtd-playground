@@ -40,7 +40,7 @@ the dashboard.
 Open this address in your browser:
 
 <http://localhost:8502>
-
+    
 Use the dashboard buttons to run **BFS**, **A***, or the **Learning agent**.
 The page shows the chosen route, packet flow, run results, and run history.
 
