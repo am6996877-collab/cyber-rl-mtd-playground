@@ -1,0 +1,118 @@
+name: cyber_rl_play
+
+services:
+  # Node 0: RL Agent / Attacker
+  attacker:
+    build:
+      context: ./configs
+      dockerfile: Dockerfile.attacker
+    container_name: play_attacker
+    cap_add:
+      - NET_ADMIN
+      - NET_RAW
+    volumes:
+      - ./agent_code:/app
+      - ./logs:/logs
+    networks:
+      attacker_net:
+        ipv4_address: 10.20.1.10
+    depends_on:
+      - gateway
+    command: >
+      sh -c "ip route add 10.20.2.0/24 via 10.20.1.2 && tail -f /dev/null"
+
+  # Dashboard: Streamlit UI on the live network (Phase 4)
+  dashboard:
+    build:
+      context: ./configs
+      dockerfile: Dockerfile.dashboard
+    container_name: play_dashboard
+    cap_add:
+      - NET_ADMIN
+      - NET_RAW
+    volumes:
+      - ./agent_code:/app
+      - ./logs:/logs
+    networks:
+      attacker_net:
+        ipv4_address: 10.20.1.20
+    depends_on:
+      - gateway
+    ports:
+      - "8502:8501"
+    command: >
+      sh -c "ip route add 10.20.2.0/24 via 10.20.1.2 &&
+             streamlit run /app/dashboard.py
+             --server.port 8501 --server.address 0.0.0.0 --server.headless true"
+
+  # Node 1 & 2: Real Router, iptables Firewall (MTD), and IDS Sensor
+  gateway:
+    build:
+      context: ./configs
+      dockerfile: Dockerfile.gateway
+    container_name: play_gateway
+    cap_add:
+      - NET_ADMIN
+      - NET_RAW
+    sysctls:
+      - net.ipv4.ip_forward=1
+    volumes:
+      - ./logs/snort:/logs
+      - ./agent_code:/app
+    networks:
+      attacker_net:
+        ipv4_address: 10.20.1.2
+      internal_net:
+        ipv4_address: 10.20.2.2
+    command: >
+      sh -c "iptables -t nat -A POSTROUTING -s 10.20.1.0/24 -j MASQUERADE &&
+             tcpdump -i any -l -n 'src net 10.20.1.0/24 and dst net 10.20.2.0/24' > /logs/ids_alerts.log 2>&1 &
+             tail -f /dev/null"
+
+  # Standard Internal Host (Decoy / Normal Node)
+  host_1:
+    image: nginx:alpine
+    container_name: play_host_1
+    networks:
+      internal_net:
+        ipv4_address: 10.20.2.10
+
+  # Alternate standard host for a second safe path through the gateway
+  host_2:
+    image: nginx:alpine
+    container_name: play_host_2
+    networks:
+      internal_net:
+        ipv4_address: 10.20.2.40
+
+  # Node 3: Real SSH Honeypot (Cowrie)
+  honeypot:
+    image: cowrie/cowrie:latest
+    container_name: play_honeypot
+    volumes:
+      - ./logs/cowrie:/cowrie/cowrie-git/var/log/cowrie
+    networks:
+      internal_net:
+        ipv4_address: 10.20.2.20
+
+  # Node 4: Target Server holding the Flag
+  target_server:
+    image: nginx:alpine
+    container_name: play_target
+    volumes:
+      - ./target_data/flag.txt:/usr/share/nginx/html/flag.txt:ro
+    networks:
+      internal_net:
+        ipv4_address: 10.20.2.30
+
+networks:
+  attacker_net:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 10.20.1.0/24
+  internal_net:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 10.20.2.0/24
