@@ -1,0 +1,11 @@
+FROM alpine:3.20
+
+RUN apk add --no-cache \
+    iptables \
+    iproute2 \
+    tcpdump \
+    python3 \
+    py3-pip
+
+WORKDIR /gateway
+CMD ["sh", "-c", "iptables -t nat -A POSTROUTING -s 10.20.1.0/24 -j MASQUERADE && tail -f /dev/null"]
